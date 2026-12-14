@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="zh-CN">
 
@@ -7,11 +8,9 @@
 
     <title>MultiFace-Voice-System</title>
 
-    <!-- 加载 face-api.js -->
     <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
 
     <style>
-
         * {
             box-sizing: border-box;
         }
@@ -36,7 +35,6 @@
         h1 {
             text-align: center;
             font-size: 24px;
-            margin-bottom: 8px;
         }
 
         .subtitle {
@@ -133,7 +131,6 @@
             font-size: 13px;
             line-height: 1.6;
         }
-
     </style>
 
 </head>
@@ -156,16 +153,12 @@
     <div id="personList"></div>
 
 
-    <!-- 二、摄像头 -->
+    <!-- 二、摄像头设置 -->
 
     <h2>二、摄像头设置</h2>
 
     <select id="cameraSelect">
-
-        <option value="">
-            请先获取摄像头
-        </option>
-
+        <option value="">请先获取摄像头</option>
     </select>
 
     <button id="cameraBtn">
@@ -173,7 +166,7 @@
     </button>
 
 
-    <!-- 三、识别控制 -->
+    <!-- 三、人脸识别 -->
 
     <h2>三、人脸识别</h2>
 
@@ -206,10 +199,14 @@
             尚未开始识别
         </div>
 
+        <div id="uploadStatus">
+            第一类：未录入；第二类：0/4人
+        </div>
+
     </div>
 
 
-    <!-- 五、两路输出 -->
+    <!-- 五、双路语音输出 -->
 
     <h2>五、双路语音输出</h2>
 
@@ -223,7 +220,6 @@
 
     </div>
 
-
     <div class="channel" id="channelB">
 
         <strong>第二路输出：人物 B、C、D、E</strong>
@@ -236,16 +232,14 @@
 
 
     <p class="hint">
-
-        注意：请先上传五个人物的照片，再选择摄像头并开始识别。
-        两路输出分别使用独立的音频播放器。
-
+        注意：人物 A 必须录入；第二类只需录入 B、C、D、E 中至少一个人。
+        未录入的人物不会参与识别。
     </p>
 
 </div>
 
 
-<!-- 两个独立音频播放器 -->
+<!-- 两路独立音频 -->
 
 <audio id="audioA" src="./audio/voice_A.mp3" preload="auto"></audio>
 
@@ -341,13 +335,15 @@
 
     const distanceInfo = document.getElementById("distanceInfo");
 
+    const uploadStatus = document.getElementById("uploadStatus");
+
     const audioA = document.getElementById("audioA");
 
     const audioB = document.getElementById("audioB");
 
 
     // ==========================================
-    // 四、运行状态
+    // 四、程序状态
     // ==========================================
 
     let modelsLoaded = false;
@@ -368,7 +364,7 @@
 
 
     // ==========================================
-    // 五、建立人物录入界面
+    // 五、创建人物录入界面
     // ==========================================
 
     function createPersonInputs() {
@@ -381,11 +377,14 @@
 
             div.className = "person";
 
+            const requirement = person.group === "A"
+                ? "（必填）"
+                : "（选填）";
+
             div.innerHTML = `
 
                 <div class="person-title">
-                    ${person.name}
-                    ${person.group === "A" ? "（第一类）" : "（第二类）"}
+                    ${person.name} ${requirement}
                 </div>
 
                 <input
@@ -457,7 +456,91 @@
 
 
     // ==========================================
-    // 七、人物照片上传和特征提取
+    // 七、判断是否满足开始条件
+    // ==========================================
+
+    function allPersonsReady() {
+
+        const personA = persons.find(person => person.id === "A");
+
+        const groupB = persons.filter(person => person.group === "B");
+
+        const groupBCount = groupB.filter(person => {
+
+            return person.descriptor !== null;
+
+        }).length;
+
+
+        // A必须录入，第二类至少录入一个
+
+        return (
+
+            personA.descriptor !== null &&
+
+            groupBCount >= 1
+
+        );
+
+    }
+
+
+    // ==========================================
+    // 八、更新录入状态
+    // ==========================================
+
+    function updateUploadStatus() {
+
+        const personA = persons.find(person => person.id === "A");
+
+        const groupB = persons.filter(person => person.group === "B");
+
+        const groupBCount = groupB.filter(person => {
+
+            return person.descriptor !== null;
+
+        }).length;
+
+
+        uploadStatus.innerText =
+
+            "第一类人物 A：" +
+
+            (personA.descriptor ? "已录入" : "未录入") +
+
+            "；第二类：" +
+
+            groupBCount +
+
+            "/4 人";
+
+
+        updateStartButton();
+
+    }
+
+
+    // ==========================================
+    // 九、更新开始按钮
+    // ==========================================
+
+    function updateStartButton() {
+
+        startBtn.disabled = !(
+
+            modelsLoaded &&
+
+            allPersonsReady() &&
+
+            !isRecognizing
+
+        );
+
+    }
+
+
+    // ==========================================
+    // 十、人物照片上传
     // ==========================================
 
     async function handlePersonUpload(person, event) {
@@ -466,7 +549,17 @@
 
         if (!file) return;
 
+
         const status = document.getElementById(person.statusId);
+
+        // 防止上传新照片时继续使用旧照片特征
+
+        person.descriptor = null;
+
+        status.innerText = "正在提取人脸特征……";
+
+        updateUploadStatus();
+
 
         if (!modelsLoaded) {
 
@@ -476,7 +569,6 @@
 
         }
 
-        status.innerText = "正在提取人脸特征……";
 
         try {
 
@@ -494,14 +586,21 @@
 
             }
 
+
             const result = await faceapi
 
                 .detectSingleFace(
+
                     image,
+
                     new faceapi.TinyFaceDetectorOptions({
+
                         inputSize: 320,
+
                         scoreThreshold: 0.5
+
                     })
+
                 )
 
                 .withFaceLandmarks(true)
@@ -516,7 +615,7 @@
                 status.innerText =
                     "未检测到人脸，请更换照片！";
 
-                updateStartButton();
+                updateUploadStatus();
 
                 return;
 
@@ -526,17 +625,21 @@
             person.descriptor = result.descriptor;
 
             status.innerText =
-                "照片录入成功！人脸特征已保存。";
+                "录入成功！人脸特征已保存。";
 
 
-            updateStartButton();
+            updateUploadStatus();
 
 
         } catch(error) {
 
             console.error(error);
 
+            person.descriptor = null;
+
             status.innerText = "照片处理失败，请重新上传！";
+
+            updateUploadStatus();
 
         }
 
@@ -544,47 +647,21 @@
 
 
     // ==========================================
-    // 八、检查五个人是否全部录入
-    // ==========================================
-
-    function allPersonsReady() {
-
-        return persons.every(person => {
-
-            return person.descriptor !== null;
-
-        });
-
-    }
-
-
-    function updateStartButton() {
-
-        startBtn.disabled = !(
-            modelsLoaded &&
-            allPersonsReady()
-        );
-
-    }
-
-
-    // ==========================================
-    // 九、获取摄像头
+    // 十一、获取摄像头
     // ==========================================
 
     async function getCameras() {
 
         try {
 
-            // 先获取摄像头权限
+            const tempStream =
+                await navigator.mediaDevices.getUserMedia({
 
-            const tempStream = await navigator.mediaDevices.getUserMedia({
+                    video: true,
 
-                video: true,
+                    audio: false
 
-                audio: false
-
-            });
+                });
 
 
             tempStream.getTracks().forEach(track => {
@@ -611,7 +688,6 @@
             if (cameras.length === 0) {
 
                 cameraSelect.innerHTML =
-
                     '<option value="">未发现摄像头</option>';
 
                 return;
@@ -625,16 +701,13 @@
 
                 option.value = camera.deviceId;
 
-                let label = camera.label || `摄像头 ${index + 1}`;
-
-                option.textContent = label;
+                option.textContent =
+                    camera.label || `摄像头 ${index + 1}`;
 
                 cameraSelect.appendChild(option);
 
             });
 
-
-            // 优先选择后置摄像头
 
             const backCamera = cameras.find(camera => {
 
@@ -669,7 +742,7 @@
 
 
     // ==========================================
-    // 十、启动摄像头
+    // 十二、启动摄像头
     // ==========================================
 
     async function startCamera() {
@@ -723,19 +796,16 @@
 
         await video.play();
 
-
     }
 
 
     // ==========================================
-    // 十一、播放语音
+    // 十三、播放语音
     // ==========================================
 
     async function playAudio(audio) {
 
         try {
-
-            // 重新播放当前通道的语音
 
             audio.pause();
 
@@ -756,13 +826,10 @@
 
 
     // ==========================================
-    // 十二、判断人物是否出现
+    // 十四、两路独立输出判断
     // ==========================================
 
     function processChannels(foundA, foundB, now) {
-
-
-        // 第一类：人物 A
 
         if (foundA) {
 
@@ -771,16 +838,12 @@
         }
 
 
-        // 第二类：B、C、D、E
-
         if (foundB) {
 
             lastMatchTimeB = now;
 
         }
 
-
-        // 判断第一路是否处于激活状态
 
         const newAActive =
 
@@ -789,8 +852,6 @@
             now - lastMatchTimeA <= LOST_DELAY;
 
 
-        // 判断第二路是否处于激活状态
-
         const newBActive =
 
             lastMatchTimeB > 0 &&
@@ -798,7 +859,7 @@
             now - lastMatchTimeB <= LOST_DELAY;
 
 
-        // 第一路：从未出现变成出现
+        // 第一路触发
 
         if (newAActive && !channelAActive) {
 
@@ -810,7 +871,7 @@
         }
 
 
-        // 第二路：从未出现变成出现
+        // 第二路触发
 
         if (newBActive && !channelBActive) {
 
@@ -822,14 +883,10 @@
         }
 
 
-        // 更新通道状态
-
         channelAActive = newAActive;
 
         channelBActive = newBActive;
 
-
-        // 更新页面显示
 
         document.getElementById("channelA").classList.toggle(
 
@@ -864,12 +921,11 @@
 
         }
 
-
     }
 
 
     // ==========================================
-    // 十三、检测人脸
+    // 十五、人脸检测
     // ==========================================
 
     async function checkFace(session) {
@@ -927,7 +983,7 @@
                 let bestPerson = null;
 
 
-                // 与五个人分别进行特征比较
+                // 只比较已经成功录入的人物
 
                 for (const person of persons) {
 
@@ -977,8 +1033,6 @@
                     );
 
 
-                    // 判断属于哪一路
-
                     if (bestPerson.group === "A") {
 
                         foundA = true;
@@ -997,12 +1051,8 @@
             const now = Date.now();
 
 
-            // 更新两路输出
-
             processChannels(foundA, foundB, now);
 
-
-            // 显示识别结果
 
             if (recognizedNames.length > 0) {
 
@@ -1048,8 +1098,6 @@
         }
 
 
-        // 本次检测结束后再安排下一次检测
-
         if (isRecognizing && session === recognitionSession) {
 
             setTimeout(() => {
@@ -1064,7 +1112,7 @@
 
 
     // ==========================================
-    // 十四、开始识别
+    // 十六、开始识别
     // ==========================================
 
     async function startRecognition() {
@@ -1080,7 +1128,11 @@
 
         if (!allPersonsReady()) {
 
-            alert("请先上传全部五个人物的照片！");
+            alert(
+                "请至少完成以下录入：\n" +
+                "1. 人物 A 必须录入；\n" +
+                "2. 人物 B、C、D、E 中至少录入一个人。"
+            );
 
             return;
 
@@ -1092,7 +1144,7 @@
             await startCamera();
 
 
-            // 尝试在用户点击时解锁音频
+            // 用户点击按钮后尝试解锁音频
 
             for (const audio of [audioA, audioB]) {
 
@@ -1118,8 +1170,6 @@
 
             }
 
-
-            // 重置识别状态
 
             lastMatchTimeA = 0;
 
@@ -1159,11 +1209,8 @@
             console.error(error);
 
             alert(
-
                 "摄像头启动失败！\n" +
-
                 "请检查摄像头权限或重新选择摄像头。"
-
             );
 
         }
@@ -1172,7 +1219,7 @@
 
 
     // ==========================================
-    // 十五、停止识别
+    // 十七、停止识别
     // ==========================================
 
     function stopRecognition() {
@@ -1198,12 +1245,9 @@
         video.srcObject = null;
 
 
-        // 停止两路语音
-
         audioA.pause();
 
         audioB.pause();
-
 
         audioA.currentTime = 0;
 
@@ -1251,7 +1295,7 @@
 
 
     // ==========================================
-    // 十六、按钮事件
+    // 十八、按钮事件
     // ==========================================
 
     cameraBtn.addEventListener("click", getCameras);
@@ -1262,13 +1306,14 @@
 
 
     // ==========================================
-    // 十七、程序初始化
+    // 十九、程序初始化
     // ==========================================
 
     createPersonInputs();
 
     loadModels();
 
+    updateUploadStatus();
 
 </script>
 
