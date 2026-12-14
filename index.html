@@ -1,0 +1,1277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>MultiFace-Voice-System</title>
+
+    <!-- 加载 face-api.js -->
+    <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+
+    <style>
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: Arial, "Microsoft YaHei", sans-serif;
+            background: #f3f5f8;
+            color: #333;
+        }
+
+        .container {
+            max-width: 850px;
+            margin: auto;
+            background: white;
+            padding: 22px;
+            border-radius: 14px;
+            box-shadow: 0 3px 15px rgba(0,0,0,0.08);
+        }
+
+        h1 {
+            text-align: center;
+            font-size: 24px;
+            margin-bottom: 8px;
+        }
+
+        .subtitle {
+            text-align: center;
+            color: #777;
+            margin-bottom: 25px;
+            font-size: 14px;
+        }
+
+        h2 {
+            font-size: 18px;
+            border-left: 4px solid #2878e5;
+            padding-left: 10px;
+            margin-top: 25px;
+        }
+
+        .person {
+            border: 1px solid #ddd;
+            padding: 13px;
+            border-radius: 8px;
+            margin: 12px 0;
+            background: #fafafa;
+        }
+
+        .person-title {
+            font-weight: bold;
+            margin-bottom: 8px;
+        }
+
+        .person-status {
+            font-size: 13px;
+            margin-top: 7px;
+            color: #777;
+        }
+
+        select,
+        button {
+            width: 100%;
+            padding: 12px;
+            margin-top: 10px;
+            border-radius: 7px;
+            border: 1px solid #ccc;
+            font-size: 15px;
+        }
+
+        button {
+            border: none;
+            background: #2878e5;
+            color: white;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            background: #aaa;
+            cursor: not-allowed;
+        }
+
+        .stop-btn {
+            background: #e44b4b;
+        }
+
+        video {
+            width: 100%;
+            margin-top: 15px;
+            background: #111;
+            border-radius: 10px;
+            transform: scaleX(-1);
+        }
+
+        .status-box {
+            background: #f1f5fa;
+            padding: 14px;
+            margin-top: 15px;
+            border-radius: 8px;
+            line-height: 1.8;
+            font-size: 14px;
+        }
+
+        .channel {
+            margin-top: 12px;
+            padding: 12px;
+            border-radius: 8px;
+            background: #f5f5f5;
+            border: 1px solid #ddd;
+        }
+
+        .channel.active {
+            background: #e5f8e9;
+            border-color: #3ca65a;
+        }
+
+        .hint {
+            color: #777;
+            font-size: 13px;
+            line-height: 1.6;
+        }
+
+    </style>
+
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>MultiFace-Voice-System</h1>
+
+    <div class="subtitle">
+        多人物人脸识别与双路语音提示系统
+    </div>
+
+
+    <!-- 一、人物照片录入 -->
+
+    <h2>一、人物照片录入</h2>
+
+    <div id="personList"></div>
+
+
+    <!-- 二、摄像头 -->
+
+    <h2>二、摄像头设置</h2>
+
+    <select id="cameraSelect">
+
+        <option value="">
+            请先获取摄像头
+        </option>
+
+    </select>
+
+    <button id="cameraBtn">
+        获取摄像头列表
+    </button>
+
+
+    <!-- 三、识别控制 -->
+
+    <h2>三、人脸识别</h2>
+
+    <video id="video" autoplay muted playsinline></video>
+
+    <button id="startBtn" disabled>
+        开始识别
+    </button>
+
+    <button id="stopBtn" class="stop-btn" disabled>
+        停止识别
+    </button>
+
+
+    <!-- 四、识别状态 -->
+
+    <h2>四、识别状态</h2>
+
+    <div class="status-box">
+
+        <div id="systemStatus">
+            正在加载人脸识别模型……
+        </div>
+
+        <div id="recognitionStatus">
+            等待录入人物照片
+        </div>
+
+        <div id="distanceInfo">
+            尚未开始识别
+        </div>
+
+    </div>
+
+
+    <!-- 五、两路输出 -->
+
+    <h2>五、双路语音输出</h2>
+
+    <div class="channel" id="channelA">
+
+        <strong>第一路输出：人物 A</strong>
+
+        <div id="outputA">
+            等待识别
+        </div>
+
+    </div>
+
+
+    <div class="channel" id="channelB">
+
+        <strong>第二路输出：人物 B、C、D、E</strong>
+
+        <div id="outputB">
+            等待识别
+        </div>
+
+    </div>
+
+
+    <p class="hint">
+
+        注意：请先上传五个人物的照片，再选择摄像头并开始识别。
+        两路输出分别使用独立的音频播放器。
+
+    </p>
+
+</div>
+
+
+<!-- 两个独立音频播放器 -->
+
+<audio id="audioA" src="./audio/voice_A.mp3" preload="auto"></audio>
+
+<audio id="audioB" src="./audio/voice_B.mp3" preload="auto"></audio>
+
+
+<script>
+
+    // ==========================================
+    // 一、基础参数
+    // ==========================================
+
+    const MODEL_URL = "./models";
+
+    const MATCH_THRESHOLD = 0.40;
+
+    const CHECK_INTERVAL = 150;
+
+    const LOST_DELAY = 500;
+
+
+    // ==========================================
+    // 二、人物信息
+    // ==========================================
+
+    const persons = [
+
+        {
+            id: "A",
+            name: "人物 A",
+            group: "A",
+            descriptor: null,
+            inputId: "inputA",
+            statusId: "statusA"
+        },
+
+        {
+            id: "B",
+            name: "人物 B",
+            group: "B",
+            descriptor: null,
+            inputId: "inputB",
+            statusId: "statusB"
+        },
+
+        {
+            id: "C",
+            name: "人物 C",
+            group: "B",
+            descriptor: null,
+            inputId: "inputC",
+            statusId: "statusC"
+        },
+
+        {
+            id: "D",
+            name: "人物 D",
+            group: "B",
+            descriptor: null,
+            inputId: "inputD",
+            statusId: "statusD"
+        },
+
+        {
+            id: "E",
+            name: "人物 E",
+            group: "B",
+            descriptor: null,
+            inputId: "inputE",
+            statusId: "statusE"
+        }
+
+    ];
+
+
+    // ==========================================
+    // 三、获取页面元素
+    // ==========================================
+
+    const video = document.getElementById("video");
+
+    const cameraSelect = document.getElementById("cameraSelect");
+
+    const cameraBtn = document.getElementById("cameraBtn");
+
+    const startBtn = document.getElementById("startBtn");
+
+    const stopBtn = document.getElementById("stopBtn");
+
+    const systemStatus = document.getElementById("systemStatus");
+
+    const recognitionStatus = document.getElementById("recognitionStatus");
+
+    const distanceInfo = document.getElementById("distanceInfo");
+
+    const audioA = document.getElementById("audioA");
+
+    const audioB = document.getElementById("audioB");
+
+
+    // ==========================================
+    // 四、运行状态
+    // ==========================================
+
+    let modelsLoaded = false;
+
+    let isRecognizing = false;
+
+    let cameraStream = null;
+
+    let recognitionSession = 0;
+
+    let lastMatchTimeA = 0;
+
+    let lastMatchTimeB = 0;
+
+    let channelAActive = false;
+
+    let channelBActive = false;
+
+
+    // ==========================================
+    // 五、建立人物录入界面
+    // ==========================================
+
+    function createPersonInputs() {
+
+        const personList = document.getElementById("personList");
+
+        persons.forEach(person => {
+
+            const div = document.createElement("div");
+
+            div.className = "person";
+
+            div.innerHTML = `
+
+                <div class="person-title">
+                    ${person.name}
+                    ${person.group === "A" ? "（第一类）" : "（第二类）"}
+                </div>
+
+                <input
+                    type="file"
+                    id="${person.inputId}"
+                    accept="image/*"
+                >
+
+                <div
+                    class="person-status"
+                    id="${person.statusId}"
+                >
+                    尚未上传照片
+                </div>
+
+            `;
+
+            personList.appendChild(div);
+
+            document
+                .getElementById(person.inputId)
+                .addEventListener("change", function(event) {
+
+                    handlePersonUpload(person, event);
+
+                });
+
+        });
+
+    }
+
+
+    // ==========================================
+    // 六、加载人脸识别模型
+    // ==========================================
+
+    async function loadModels() {
+
+        try {
+
+            systemStatus.innerText = "正在加载人脸检测模型……";
+
+            await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+
+            systemStatus.innerText = "正在加载人脸关键点模型……";
+
+            await faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL_URL);
+
+            systemStatus.innerText = "正在加载人脸识别模型……";
+
+            await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+
+            modelsLoaded = true;
+
+            systemStatus.innerText = "人脸识别模型加载成功！";
+
+            updateStartButton();
+
+        } catch(error) {
+
+            console.error(error);
+
+            systemStatus.innerText =
+                "模型加载失败，请检查网络和 models 文件夹！";
+
+        }
+
+    }
+
+
+    // ==========================================
+    // 七、人物照片上传和特征提取
+    // ==========================================
+
+    async function handlePersonUpload(person, event) {
+
+        const file = event.target.files[0];
+
+        if (!file) return;
+
+        const status = document.getElementById(person.statusId);
+
+        if (!modelsLoaded) {
+
+            status.innerText = "模型尚未加载完成";
+
+            return;
+
+        }
+
+        status.innerText = "正在提取人脸特征……";
+
+        try {
+
+            const imageURL = URL.createObjectURL(file);
+
+            let image;
+
+            try {
+
+                image = await faceapi.fetchImage(imageURL);
+
+            } finally {
+
+                URL.revokeObjectURL(imageURL);
+
+            }
+
+            const result = await faceapi
+
+                .detectSingleFace(
+                    image,
+                    new faceapi.TinyFaceDetectorOptions({
+                        inputSize: 320,
+                        scoreThreshold: 0.5
+                    })
+                )
+
+                .withFaceLandmarks(true)
+
+                .withFaceDescriptor();
+
+
+            if (!result) {
+
+                person.descriptor = null;
+
+                status.innerText =
+                    "未检测到人脸，请更换照片！";
+
+                updateStartButton();
+
+                return;
+
+            }
+
+
+            person.descriptor = result.descriptor;
+
+            status.innerText =
+                "照片录入成功！人脸特征已保存。";
+
+
+            updateStartButton();
+
+
+        } catch(error) {
+
+            console.error(error);
+
+            status.innerText = "照片处理失败，请重新上传！";
+
+        }
+
+    }
+
+
+    // ==========================================
+    // 八、检查五个人是否全部录入
+    // ==========================================
+
+    function allPersonsReady() {
+
+        return persons.every(person => {
+
+            return person.descriptor !== null;
+
+        });
+
+    }
+
+
+    function updateStartButton() {
+
+        startBtn.disabled = !(
+            modelsLoaded &&
+            allPersonsReady()
+        );
+
+    }
+
+
+    // ==========================================
+    // 九、获取摄像头
+    // ==========================================
+
+    async function getCameras() {
+
+        try {
+
+            // 先获取摄像头权限
+
+            const tempStream = await navigator.mediaDevices.getUserMedia({
+
+                video: true,
+
+                audio: false
+
+            });
+
+
+            tempStream.getTracks().forEach(track => {
+
+                track.stop();
+
+            });
+
+
+            const devices =
+                await navigator.mediaDevices.enumerateDevices();
+
+
+            const cameras = devices.filter(device => {
+
+                return device.kind === "videoinput";
+
+            });
+
+
+            cameraSelect.innerHTML = "";
+
+
+            if (cameras.length === 0) {
+
+                cameraSelect.innerHTML =
+
+                    '<option value="">未发现摄像头</option>';
+
+                return;
+
+            }
+
+
+            cameras.forEach((camera, index) => {
+
+                const option = document.createElement("option");
+
+                option.value = camera.deviceId;
+
+                let label = camera.label || `摄像头 ${index + 1}`;
+
+                option.textContent = label;
+
+                cameraSelect.appendChild(option);
+
+            });
+
+
+            // 优先选择后置摄像头
+
+            const backCamera = cameras.find(camera => {
+
+                return /back|rear|environment|后置|后摄/i.test(
+                    camera.label
+                );
+
+            });
+
+
+            if (backCamera) {
+
+                cameraSelect.value = backCamera.deviceId;
+
+            }
+
+
+            systemStatus.innerText =
+                "摄像头列表获取成功！";
+
+
+        } catch(error) {
+
+            console.error(error);
+
+            systemStatus.innerText =
+                "无法获取摄像头，请检查浏览器权限！";
+
+        }
+
+    }
+
+
+    // ==========================================
+    // 十、启动摄像头
+    // ==========================================
+
+    async function startCamera() {
+
+        if (cameraStream) {
+
+            cameraStream.getTracks().forEach(track => {
+
+                track.stop();
+
+            });
+
+            cameraStream = null;
+
+        }
+
+
+        const deviceId = cameraSelect.value;
+
+
+        const constraints = {
+
+            audio: false,
+
+            video: deviceId
+
+                ? {
+
+                    deviceId: {
+                        exact: deviceId
+                    }
+
+                }
+
+                : {
+
+                    facingMode: {
+                        ideal: "environment"
+                    }
+
+                }
+
+        };
+
+
+        cameraStream =
+            await navigator.mediaDevices.getUserMedia(constraints);
+
+
+        video.srcObject = cameraStream;
+
+        await video.play();
+
+
+    }
+
+
+    // ==========================================
+    // 十一、播放语音
+    // ==========================================
+
+    async function playAudio(audio) {
+
+        try {
+
+            // 重新播放当前通道的语音
+
+            audio.pause();
+
+            audio.currentTime = 0;
+
+            await audio.play();
+
+        } catch(error) {
+
+            console.error("音频播放失败：", error);
+
+            recognitionStatus.innerText =
+                "音频播放失败，请检查音频文件和浏览器权限！";
+
+        }
+
+    }
+
+
+    // ==========================================
+    // 十二、判断人物是否出现
+    // ==========================================
+
+    function processChannels(foundA, foundB, now) {
+
+
+        // 第一类：人物 A
+
+        if (foundA) {
+
+            lastMatchTimeA = now;
+
+        }
+
+
+        // 第二类：B、C、D、E
+
+        if (foundB) {
+
+            lastMatchTimeB = now;
+
+        }
+
+
+        // 判断第一路是否处于激活状态
+
+        const newAActive =
+
+            lastMatchTimeA > 0 &&
+
+            now - lastMatchTimeA <= LOST_DELAY;
+
+
+        // 判断第二路是否处于激活状态
+
+        const newBActive =
+
+            lastMatchTimeB > 0 &&
+
+            now - lastMatchTimeB <= LOST_DELAY;
+
+
+        // 第一路：从未出现变成出现
+
+        if (newAActive && !channelAActive) {
+
+            playAudio(audioA);
+
+            document.getElementById("outputA").innerText =
+                "已识别人物 A，正在播放语音 A";
+
+        }
+
+
+        // 第二路：从未出现变成出现
+
+        if (newBActive && !channelBActive) {
+
+            playAudio(audioB);
+
+            document.getElementById("outputB").innerText =
+                "已识别第二类人物，正在播放语音 B";
+
+        }
+
+
+        // 更新通道状态
+
+        channelAActive = newAActive;
+
+        channelBActive = newBActive;
+
+
+        // 更新页面显示
+
+        document.getElementById("channelA").classList.toggle(
+
+            "active",
+
+            channelAActive
+
+        );
+
+
+        document.getElementById("channelB").classList.toggle(
+
+            "active",
+
+            channelBActive
+
+        );
+
+
+        if (!channelAActive) {
+
+            document.getElementById("outputA").innerText =
+                "未检测到人物 A";
+
+        }
+
+
+        if (!channelBActive) {
+
+            document.getElementById("outputB").innerText =
+                "未检测到第二类人物";
+
+        }
+
+
+    }
+
+
+    // ==========================================
+    // 十三、检测人脸
+    // ==========================================
+
+    async function checkFace(session) {
+
+        if (!isRecognizing || session !== recognitionSession) {
+
+            return;
+
+        }
+
+
+        try {
+
+            const detections = await faceapi
+
+                .detectAllFaces(
+
+                    video,
+
+                    new faceapi.TinyFaceDetectorOptions({
+
+                        inputSize: 320,
+
+                        scoreThreshold: 0.5
+
+                    })
+
+                )
+
+                .withFaceLandmarks(true)
+
+                .withFaceDescriptors();
+
+
+            if (!isRecognizing || session !== recognitionSession) {
+
+                return;
+
+            }
+
+
+            let foundA = false;
+
+            let foundB = false;
+
+            const recognizedNames = [];
+
+
+            // 遍历画面中所有人脸
+
+            for (const detection of detections) {
+
+                let bestDistance = Infinity;
+
+                let bestPerson = null;
+
+
+                // 与五个人分别进行特征比较
+
+                for (const person of persons) {
+
+                    if (!person.descriptor) continue;
+
+
+                    const distance = faceapi.euclideanDistance(
+
+                        detection.descriptor,
+
+                        person.descriptor
+
+                    );
+
+
+                    if (distance < bestDistance) {
+
+                        bestDistance = distance;
+
+                        bestPerson = person;
+
+                    }
+
+                }
+
+
+                // 判断是否匹配成功
+
+                if (
+
+                    bestPerson &&
+
+                    bestDistance <= MATCH_THRESHOLD
+
+                ) {
+
+                    recognizedNames.push(
+
+                        bestPerson.name +
+
+                        "（距离：" +
+
+                        bestDistance.toFixed(3) +
+
+                        "）"
+
+                    );
+
+
+                    // 判断属于哪一路
+
+                    if (bestPerson.group === "A") {
+
+                        foundA = true;
+
+                    } else {
+
+                        foundB = true;
+
+                    }
+
+                }
+
+            }
+
+
+            const now = Date.now();
+
+
+            // 更新两路输出
+
+            processChannels(foundA, foundB, now);
+
+
+            // 显示识别结果
+
+            if (recognizedNames.length > 0) {
+
+                recognitionStatus.innerText =
+
+                    "识别结果：" + recognizedNames.join("、");
+
+            } else {
+
+                recognitionStatus.innerText =
+
+                    detections.length > 0
+
+                        ? "检测到人脸，但未匹配到已录入人物"
+
+                        : "当前画面未检测到人脸";
+
+            }
+
+
+            distanceInfo.innerText =
+
+                "当前检测到人脸数量：" +
+
+                detections.length +
+
+                "；第一路：" +
+
+                (channelAActive ? "触发" : "未触发") +
+
+                "；第二路：" +
+
+                (channelBActive ? "触发" : "未触发");
+
+
+        } catch(error) {
+
+            console.error("人脸检测错误：", error);
+
+            recognitionStatus.innerText =
+                "人脸检测发生错误，请查看控制台";
+
+        }
+
+
+        // 本次检测结束后再安排下一次检测
+
+        if (isRecognizing && session === recognitionSession) {
+
+            setTimeout(() => {
+
+                checkFace(session);
+
+            }, CHECK_INTERVAL);
+
+        }
+
+    }
+
+
+    // ==========================================
+    // 十四、开始识别
+    // ==========================================
+
+    async function startRecognition() {
+
+        if (!modelsLoaded) {
+
+            alert("人脸识别模型尚未加载完成！");
+
+            return;
+
+        }
+
+
+        if (!allPersonsReady()) {
+
+            alert("请先上传全部五个人物的照片！");
+
+            return;
+
+        }
+
+
+        try {
+
+            await startCamera();
+
+
+            // 尝试在用户点击时解锁音频
+
+            for (const audio of [audioA, audioB]) {
+
+                audio.muted = true;
+
+                try {
+
+                    await audio.play();
+
+                    audio.pause();
+
+                    audio.currentTime = 0;
+
+                } catch(error) {
+
+                    console.warn("音频预解锁失败：", error);
+
+                } finally {
+
+                    audio.muted = false;
+
+                }
+
+            }
+
+
+            // 重置识别状态
+
+            lastMatchTimeA = 0;
+
+            lastMatchTimeB = 0;
+
+            channelAActive = false;
+
+            channelBActive = false;
+
+
+            isRecognizing = true;
+
+            recognitionSession++;
+
+
+            const session = recognitionSession;
+
+
+            startBtn.disabled = true;
+
+            stopBtn.disabled = false;
+
+
+            recognitionStatus.innerText =
+                "正在进行人脸识别……";
+
+
+            systemStatus.innerText =
+                "摄像头启动成功，识别系统运行中";
+
+
+            checkFace(session);
+
+
+        } catch(error) {
+
+            console.error(error);
+
+            alert(
+
+                "摄像头启动失败！\n" +
+
+                "请检查摄像头权限或重新选择摄像头。"
+
+            );
+
+        }
+
+    }
+
+
+    // ==========================================
+    // 十五、停止识别
+    // ==========================================
+
+    function stopRecognition() {
+
+        isRecognizing = false;
+
+        recognitionSession++;
+
+
+        if (cameraStream) {
+
+            cameraStream.getTracks().forEach(track => {
+
+                track.stop();
+
+            });
+
+            cameraStream = null;
+
+        }
+
+
+        video.srcObject = null;
+
+
+        // 停止两路语音
+
+        audioA.pause();
+
+        audioB.pause();
+
+
+        audioA.currentTime = 0;
+
+        audioB.currentTime = 0;
+
+
+        lastMatchTimeA = 0;
+
+        lastMatchTimeB = 0;
+
+        channelAActive = false;
+
+        channelBActive = false;
+
+
+        document.getElementById("channelA").classList.remove("active");
+
+        document.getElementById("channelB").classList.remove("active");
+
+
+        document.getElementById("outputA").innerText =
+            "等待识别";
+
+        document.getElementById("outputB").innerText =
+            "等待识别";
+
+
+        recognitionStatus.innerText =
+            "识别已停止";
+
+
+        distanceInfo.innerText =
+            "尚未开始识别";
+
+
+        systemStatus.innerText =
+            "系统已停止";
+
+
+        startBtn.disabled = !allPersonsReady();
+
+        stopBtn.disabled = true;
+
+    }
+
+
+    // ==========================================
+    // 十六、按钮事件
+    // ==========================================
+
+    cameraBtn.addEventListener("click", getCameras);
+
+    startBtn.addEventListener("click", startRecognition);
+
+    stopBtn.addEventListener("click", stopRecognition);
+
+
+    // ==========================================
+    // 十七、程序初始化
+    // ==========================================
+
+    createPersonInputs();
+
+    loadModels();
+
+
+</script>
+
+</body>
+
+</html>
