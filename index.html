@@ -1,4 +1,3 @@
-```html
 <!DOCTYPE html>
 <html lang="zh-CN">
 
@@ -132,7 +131,6 @@
             line-height: 1.6;
         }
     </style>
-
 </head>
 
 <body>
@@ -142,16 +140,14 @@
     <h1>MultiFace-Voice-System</h1>
 
     <div class="subtitle">
-        多人物人脸识别与双路语音提示系统
+        多人物人脸识别与双路循环语音提示系统
     </div>
-
 
     <!-- 一、人物照片录入 -->
 
     <h2>一、人物照片录入</h2>
 
     <div id="personList"></div>
-
 
     <!-- 二、摄像头设置 -->
 
@@ -164,7 +160,6 @@
     <button id="cameraBtn">
         获取摄像头列表
     </button>
-
 
     <!-- 三、人脸识别 -->
 
@@ -179,7 +174,6 @@
     <button id="stopBtn" class="stop-btn" disabled>
         停止识别
     </button>
-
 
     <!-- 四、识别状态 -->
 
@@ -205,7 +199,6 @@
 
     </div>
 
-
     <!-- 五、双路语音输出 -->
 
     <h2>五、双路语音输出</h2>
@@ -230,14 +223,12 @@
 
     </div>
 
-
     <p class="hint">
-        注意：人物 A 必须录入；第二类只需录入 B、C、D、E 中至少一个人。
-        未录入的人物不会参与识别。
+        人物 A 必须录入；第二类只需录入 B、C、D、E 中至少一个人。
+        目标人物持续出现时，对应语音会循环播放，离开后自动停止。
     </p>
 
 </div>
-
 
 <!-- 两路独立音频 -->
 
@@ -316,7 +307,7 @@
 
 
     // ==========================================
-    // 三、获取页面元素
+    // 三、页面元素
     // ==========================================
 
     const video = document.getElementById("video");
@@ -418,7 +409,7 @@
 
 
     // ==========================================
-    // 六、加载人脸识别模型
+    // 六、加载模型
     // ==========================================
 
     async function loadModels() {
@@ -471,8 +462,6 @@
 
         }).length;
 
-
-        // A必须录入，第二类至少录入一个
 
         return (
 
@@ -549,10 +538,7 @@
 
         if (!file) return;
 
-
         const status = document.getElementById(person.statusId);
-
-        // 防止上传新照片时继续使用旧照片特征
 
         person.descriptor = null;
 
@@ -612,8 +598,7 @@
 
                 person.descriptor = null;
 
-                status.innerText =
-                    "未检测到人脸，请更换照片！";
+                status.innerText = "未检测到人脸，请更换照片！";
 
                 updateUploadStatus();
 
@@ -624,9 +609,7 @@
 
             person.descriptor = result.descriptor;
 
-            status.innerText =
-                "录入成功！人脸特征已保存。";
-
+            status.innerText = "录入成功！人脸特征已保存。";
 
             updateUploadStatus();
 
@@ -725,8 +708,7 @@
             }
 
 
-            systemStatus.innerText =
-                "摄像头列表获取成功！";
+            systemStatus.innerText = "摄像头列表获取成功！";
 
 
         } catch(error) {
@@ -800,14 +782,22 @@
 
 
     // ==========================================
-    // 十三、播放语音
+    // 十三、开始循环播放语音
     // ==========================================
 
-    async function playAudio(audio) {
+    async function playLoop(audio) {
 
         try {
 
-            audio.pause();
+            // 已经在播放就不重新开始
+
+            if (!audio.paused && !audio.ended) {
+
+                return;
+
+            }
+
+            audio.loop = true;
 
             audio.currentTime = 0;
 
@@ -815,7 +805,7 @@
 
         } catch(error) {
 
-            console.error("音频播放失败：", error);
+            console.error("循环音频播放失败：", error);
 
             recognitionStatus.innerText =
                 "音频播放失败，请检查音频文件和浏览器权限！";
@@ -826,7 +816,20 @@
 
 
     // ==========================================
-    // 十四、两路独立输出判断
+    // 十四、停止循环播放语音
+    // ==========================================
+
+    function stopLoop(audio) {
+
+        audio.pause();
+
+        audio.currentTime = 0;
+
+    }
+
+
+    // ==========================================
+    // 十五、两路独立循环输出
     // ==========================================
 
     function processChannels(foundA, foundB, now) {
@@ -836,7 +839,6 @@
             lastMatchTimeA = now;
 
         }
-
 
         if (foundB) {
 
@@ -859,26 +861,46 @@
             now - lastMatchTimeB <= LOST_DELAY;
 
 
-        // 第一路触发
+        // 第一路：人物 A
 
         if (newAActive && !channelAActive) {
 
-            playAudio(audioA);
+            playLoop(audioA);
 
             document.getElementById("outputA").innerText =
-                "已识别人物 A，正在播放语音 A";
+                "已识别人物 A，语音 A 正在循环播放";
 
         }
 
 
-        // 第二路触发
+        if (!newAActive && channelAActive) {
+
+            stopLoop(audioA);
+
+            document.getElementById("outputA").innerText =
+                "人物 A 已离开，语音 A 已停止";
+
+        }
+
+
+        // 第二路：人物 B、C、D、E
 
         if (newBActive && !channelBActive) {
 
-            playAudio(audioB);
+            playLoop(audioB);
 
             document.getElementById("outputB").innerText =
-                "已识别第二类人物，正在播放语音 B";
+                "已识别第二类人物，语音 B 正在循环播放";
+
+        }
+
+
+        if (!newBActive && channelBActive) {
+
+            stopLoop(audioB);
+
+            document.getElementById("outputB").innerText =
+                "第二类人物已离开，语音 B 已停止";
 
         }
 
@@ -905,27 +927,11 @@
 
         );
 
-
-        if (!channelAActive) {
-
-            document.getElementById("outputA").innerText =
-                "未检测到人物 A";
-
-        }
-
-
-        if (!channelBActive) {
-
-            document.getElementById("outputB").innerText =
-                "未检测到第二类人物";
-
-        }
-
     }
 
 
     // ==========================================
-    // 十五、人脸检测
+    // 十六、人脸检测
     // ==========================================
 
     async function checkFace(session) {
@@ -983,7 +989,7 @@
                 let bestPerson = null;
 
 
-                // 只比较已经成功录入的人物
+                // 只比较成功录入的人物
 
                 for (const person of persons) {
 
@@ -1051,8 +1057,12 @@
             const now = Date.now();
 
 
+            // 更新两路循环语音
+
             processChannels(foundA, foundB, now);
 
+
+            // 显示识别结果
 
             if (recognizedNames.length > 0) {
 
@@ -1081,11 +1091,11 @@
 
                 "；第一路：" +
 
-                (channelAActive ? "触发" : "未触发") +
+                (channelAActive ? "循环播放" : "停止") +
 
                 "；第二路：" +
 
-                (channelBActive ? "触发" : "未触发");
+                (channelBActive ? "循环播放" : "停止");
 
 
         } catch(error) {
@@ -1112,7 +1122,7 @@
 
 
     // ==========================================
-    // 十六、开始识别
+    // 十七、开始识别
     // ==========================================
 
     async function startRecognition() {
@@ -1144,7 +1154,7 @@
             await startCamera();
 
 
-            // 用户点击按钮后尝试解锁音频
+            // 在用户点击时尝试解锁音频
 
             for (const audio of [audioA, audioB]) {
 
@@ -1169,6 +1179,11 @@
                 }
 
             }
+
+
+            audioA.loop = true;
+
+            audioB.loop = true;
 
 
             lastMatchTimeA = 0;
@@ -1219,7 +1234,7 @@
 
 
     // ==========================================
-    // 十七、停止识别
+    // 十八、停止识别
     // ==========================================
 
     function stopRecognition() {
@@ -1245,13 +1260,11 @@
         video.srcObject = null;
 
 
-        audioA.pause();
+        // 停止两路循环语音
 
-        audioB.pause();
+        stopLoop(audioA);
 
-        audioA.currentTime = 0;
-
-        audioB.currentTime = 0;
+        stopLoop(audioB);
 
 
         lastMatchTimeA = 0;
@@ -1295,7 +1308,7 @@
 
 
     // ==========================================
-    // 十八、按钮事件
+    // 十九、按钮事件
     // ==========================================
 
     cameraBtn.addEventListener("click", getCameras);
@@ -1306,7 +1319,7 @@
 
 
     // ==========================================
-    // 十九、程序初始化
+    // 二十、程序初始化
     // ==========================================
 
     createPersonInputs();
